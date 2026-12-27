@@ -109,7 +109,7 @@ import androidx.appcompat.app.AppCompatActivity;
 ​public class MainActivity extends AppCompatActivity {
 @Override
 protected void onCreate(Bundle savedInstanceState) {
-super.onCreate(savedInstanceState);
+super.onCreate(Bundle savedInstanceState);
 setContentView(R.layout.activity_main);
 WebView webView = findViewById(R.id.webview);
 WebSettings settings = webView.getSettings();
@@ -122,18 +122,20 @@ webView.loadUrl("file:///android_asset/index.html");
 }
 }
 EOF
+​gradle wrapper --gradle-version 8.5 --distribution-type bin -p android || true
 fi
 ​- name: Build Debug APK
+working-directory: android
 env:
 ANDROID_HOME: /usr/local/lib/android/sdk
 ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 run: |
 set -e
-if [ -f "android/gradlew" ]; then
-chmod +x android/gradlew
-(cd android && ./gradlew assembleDebug)
+if [ -f "./gradlew" ]; then
+chmod +x ./gradlew
+./gradlew assembleDebug
 else
-gradle --project-dir android assembleDebug
+gradle assembleDebug
 fi
 ​- name: Upload APK Artifact
 uses: actions/upload-artifact@v4
