@@ -18,6 +18,7 @@ java-version: "17"
 ​- name: Prepare Android SDK
 env:
 ANDROID_HOME: /usr/local/lib/android/sdk
+ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 run: |
 set -e
 mkdir -p "$ANDROID_HOME/cmdline-tools"
@@ -29,13 +30,15 @@ fi
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
 sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-​- name: Build Debug APK
-env:
-ANDROID_HOME: /usr/local/lib/android/sdk
+​- name: Create minimal Android WebView wrapper if missing
 run: |
 set -e
-mkdir -p android/app/src/main/java/com/faseeh/grammar android/app/src/main/res/layout android/app/src/main/assets
-cp index.html android/app/src/main/assets/index.html 2>/dev/null || true
+if [ ! -f "android/gradlew" ]; then
+mkdir -p android/app/src/main/java/com/faseeh/grammar
+mkdir -p android/app/src/main/res/layout
+mkdir -p android/app/src/main/res/values
+mkdir -p android/app/src/main/assets
+​cp index.html android/app/src/main/assets/index.html 2>/dev/null || true
 ​cat > android/settings.gradle << 'EOF'
 rootProject.name = "Faseeh"
 include ':app'
@@ -45,7 +48,9 @@ buildscript {
 repositories { google(); mavenCentral() }
 dependencies { classpath 'com.android.tools.build:gradle:8.2.2' }
 }
-allprojects { repositories { google(); mavenCentral() } }
+allprojects {
+repositories { google(); mavenCentral() }
+}
 EOF
 ​cat > android/app/build.gradle << 'EOF'
 plugins { id 'com.android.application' }
@@ -59,15 +64,26 @@ targetSdk 34
 versionCode 1
 versionName "1.0"
 }
-buildTypes { debug { minifyEnabled false } }
+buildTypes {
+release { minifyEnabled false }
+debug { minifyEnabled false }
 }
-dependencies { implementation 'androidx.appcompat:appcompat:1.6.1' }
+}
+dependencies {
+implementation 'androidx.appcompat:appcompat:1.6.1'
+implementation 'androidx.webkit:webkit:1.9.0'
+}
 EOF
 ​cat > android/app/src/main/AndroidManifest.xml << 'EOF'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 <uses-permission android:name="android.permission.INTERNET" />
-<application android:label="فصيح" android:usesCleartextTraffic="true" android:theme="@style/Theme.AppCompat.Light.NoActionBar">
-<activity android:name=".MainActivity" android:exported="true">
+<application
+android:label="فصيح"
+android:usesCleartextTraffic="true"
+android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+<activity
+android:name=".MainActivity"
+android:exported="true">
 <intent-filter>
 <action android:name="android.intent.action.MAIN" />
 <category android:name="android.intent.category.LAUNCHER" />
@@ -85,24 +101,40 @@ android:layout_height="match_parent" />
 EOF
 ​cat > android/app/src/main/java/com/faseeh/grammar/MainActivity.java << 'EOF'
 package com.faseeh.grammar;
-import android.os.Bundle;
+​import android.os.Bundle;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.appcompat.app.AppCompatActivity;
-public class MainActivity extends AppCompatActivity {
+​public class MainActivity extends AppCompatActivity {
 @Override
 protected void onCreate(Bundle savedInstanceState) {
-super.onCreate(Bundle savedInstanceState);
+super.onCreate(savedInstanceState);
 setContentView(R.layout.activity_main);
-WebView w = findViewById(R.id.webview);
-w.getSettings().setJavaScriptEnabled(true);
-w.getSettings().setDomStorageEnabled(true);
-w.setWebViewClient(new WebViewClient());
-w.loadUrl("file:///android_asset/index.html");
+WebView webView = findViewById(R.id.webview);
+WebSettings settings = webView.getSettings();
+settings.setJavaScriptEnabled(true);
+settings.setDomStorageEnabled(true);
+settings.setDatabaseEnabled(true);
+settings.setAllowFileAccess(true);
+webView.setWebViewClient(new WebViewClient());
+webView.loadUrl("file:///android_asset/index.html");
 }
 }
 EOF
-​gradle --project-dir android assembleDebug
+fi
+​- name: Build Debug APK
+env:
+ANDROID_HOME: /usr/local/lib/android/sdk
+ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+run: |
+set -e
+if [ -f "android/gradlew" ]; then
+chmod +x android/gradlew
+(cd android && ./gradlew assembleDebug)
+else
+gradle --project-dir android assembleDebug
+fi
 ​- name: Upload APK Artifact
 uses: actions/upload-artifact@v4
 with:
