@@ -1,0 +1,142 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create minimal Android WebView wrapper if missing
+        run: |
+          if [ ! -f "android/gradlew" ]; then
+            mkdir -p android/app/src/main/java/com/faseeh/grammar
+            mkdir -p android/app/src/main/res/layout
+            mkdir -p android/app/src/main/res/values
+            mkdir -p android/app/src/main/assets
+
+            cp index.html android/app/src/main/assets/index.html 2>/dev/null || true
+
+            cat > android/settings.gradle << 'EOF'
+            rootProject.name = "Faseeh"
+            include ':app'
+            EOF
+
+            cat > android/build.gradle << 'EOF'
+            buildscript {
+              repositories { google(); mavenCentral() }
+              dependencies { classpath 'com.android.tools.build:gradle:8.2.2' }
+            }
+            allprojects {
+              repositories { google(); mavenCentral() }
+            }
+            EOF
+
+            cat > android/app/build.gradle << 'EOF'
+            plugins { id 'com.android.application' }
+            android {
+              namespace 'com.faseeh.grammar'
+              compileSdk 34
+              defaultConfig {
+                applicationId "com.faseeh.grammar"
+                minSdk 23
+                targetSdk 34
+                versionCode 1
+                versionName "1.0"
+              }
+              buildTypes {
+                release { minifyEnabled false }
+                debug { minifyEnabled false }
+              }
+            }
+            dependencies {
+              implementation 'androidx.appcompat:appcompat:1.6.1'
+              implementation 'androidx.webkit:webkit:1.9.0'
+            }
+            EOF
+
+            cat > android/app/src/main/AndroidManifest.xml << 'EOF'
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                android:label="فصيح"
+                android:usesCleartextTraffic="true"
+                android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+                <activity
+                  android:name=".MainActivity"
+                  android:exported="true">
+                  <intent-filter>
+                    <action android:name="android.intent.action.MAIN" />
+                    <category android:name="android.intent.category.LAUNCHER" />
+                  </intent-filter>
+                </activity>
+              </application>
+            </manifest>
+            EOF
+
+            cat > android/app/src/main/res/layout/activity_main.xml << 'EOF'
+            <?xml version="1.0" encoding="utf-8"?>
+            <WebView xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/webview"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent" />
+            EOF
+
+            cat > android/app/src/main/java/com/faseeh/grammar/MainActivity.java << 'EOF'
+            package com.faseeh.grammar;
+
+            import android.os.Bundle;
+            import android.webkit.WebSettings;
+            import android.webkit.WebView;
+            import android.webkit.WebViewClient;
+            import androidx.appcompat.app.AppCompatActivity;
+
+            public class MainActivity extends AppCompatActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                super.onCreate(Bundle savedInstanceState);
+                setContentView(R.layout.activity_main);
+                WebView webView = findViewById(R.id.webview);
+                WebSettings settings = webView.getSettings();
+                settings.setJavaScriptEnabled(true);
+                settings.setDomStorageEnabled(true);
+                settings.setDatabaseEnabled(true);
+                settings.setAllowFileAccess(true);
+                webView.setWebViewClient(new WebViewClient());
+                webView.loadUrl("file:///android_asset/index.html");
+              }
+            }
+            EOF
+
+            gradle wrapper --gradle-version 8.5 --distribution-type bin -p android || true
+          fi
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: faseeh-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
